@@ -77,7 +77,7 @@ export class HttpApi {
      */
     getStatus(req: any, res: any): void {
         res.json({
-            subscription_count: this.io.engine.clientsCount,
+            subscription_count: this.io.engine.clientsCount || this.io.sockets.sockets.size,
             uptime: process.uptime(),
             memory_usage: process.memoryUsage(),
         });
@@ -94,8 +94,9 @@ export class HttpApi {
         let rooms = this.io.sockets.adapter.rooms;
         let channels = {};
 
-        Object.keys(rooms).forEach(function(channelName) {
-            if (rooms[channelName].sockets[channelName]) {
+        rooms.forEach((room, channelName) => {
+            // Skip the socket's own room (socket.id === channelName)
+            if (room.has(channelName)) {
                 return;
             }
 
@@ -104,7 +105,7 @@ export class HttpApi {
             }
 
             channels[channelName] = {
-                subscription_count: rooms[channelName].length,
+                subscription_count: room.size,
                 occupied: true
             };
         });
@@ -120,8 +121,8 @@ export class HttpApi {
      */
     getChannel(req: any, res: any): void {
         let channelName = req.params.channelName;
-        let room = this.io.sockets.adapter.rooms[channelName];
-        let subscriptionCount = room ? room.length : 0;
+        let room = this.io.sockets.adapter.rooms.get(channelName);
+        let subscriptionCount = room ? room.size : 0;
 
         let result = {
             subscription_count: subscriptionCount,

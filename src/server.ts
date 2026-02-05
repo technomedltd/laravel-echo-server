@@ -3,7 +3,7 @@ var http = require('http');
 var https = require('https');
 var express = require('express');
 var url = require('url');
-var io = require('socket.io');
+import { Server as SocketIOServer } from 'socket.io';
 import { Log } from './log';
 
 export class Server {
@@ -15,11 +15,11 @@ export class Server {
     public express: any;
 
     /**
-     * Socket.io client.
+     * Socket.io server instance.
      *
-     * @type {object}
+     * @type {SocketIOServer}
      */
-    public io: any;
+    public io: SocketIOServer;
 
     /**
      * Create a new server instance.
@@ -50,7 +50,16 @@ export class Server {
     getPort() {
         let portRegex = /([0-9]{2,5})[\/]?$/;
         let portToUse = String(this.options.port).match(portRegex); // index 1 contains the cleaned port number only
-        return Number(portToUse[1]);
+        if (!portToUse || !portToUse[1]) {
+            Log.error(`Invalid port configuration: ${this.options.port}`);
+            throw new Error(`Invalid port: ${this.options.port}`);
+        }
+        const port = Number(portToUse[1]);
+        if (isNaN(port) || port < 1 || port > 65535) {
+            Log.error(`Port out of range: ${port}`);
+            throw new Error(`Port out of range: ${port}`);
+        }
+        return port;
     }
 
     /**
@@ -112,11 +121,50 @@ export class Server {
             var httpServer = http.createServer(this.express);
         }
 
-        httpServer.listen(this.getPort(), this.options.host);
+        const port = this.getPort();
+        const host = this.options.host || null;
+
+        // Add error handling for port binding
+        httpServer.on('error', (error: any) => {
+            if (error.code === 'EADDRINUSE') {
+                Log.error(`Port ${port} is already in use.`);
+                Log.error(`Another process is using this port. Please:`);
+                Log.error(`  1. Stop the existing server: laravel-echo-server stop`);
+                Log.error(`  2. Or use a different port in your configuration`);
+                Log.error(`  3. Or use --force to stop the existing server and start a new one`);
+            } else {
+                Log.error(`Server error: ${error.message}`);
+            }
+            process.exit(1);
+        });
+
+        httpServer.listen(port, host, () => {
+            if (this.options.devMode) {
+                Log.info(`HTTP server listening on ${host || '0.0.0.0'}:${port}`);
+            }
+        });
 
         this.authorizeRequests();
 
-        return this.io = io(httpServer, this.options.socketio);
+        // Merge socketio options with backward compatibility settings
+        // Socket.IO v4 uses Engine.IO v4, but we need to support v2 clients (EIO=3)
+        const socketioOptions = {
+            ...this.options.socketio,
+            // Enable backward compatibility with Socket.IO v2 clients (Engine.IO v3)
+            // This allows clients using EIO=3 to connect to the v4 server
+            allowEIO3: true
+        };
+        
+        // Only set CORS if not already configured by user
+        if (!socketioOptions.cors) {
+            socketioOptions.cors = {
+                origin: "*",
+                methods: ["GET", "POST"],
+                credentials: true
+            };
+        }
+
+        return this.io = new SocketIOServer(httpServer, socketioOptions);
     }
 
     /**

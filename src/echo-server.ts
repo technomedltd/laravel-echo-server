@@ -112,7 +112,7 @@ export class EchoServer {
             this.httpApi.init();
 
             this.onConnect();
-            this.listen().then(() => resolve(), err => Log.error(err));
+            this.listen().then(() => resolve(undefined), err => Log.error(err));
         });
     }
 
@@ -139,7 +139,9 @@ export class EchoServer {
         this.subscribers.forEach(subscriber => {
             promises.push(subscriber.unsubscribe());
         });
-        promises.push(this.server.io.close());
+        promises.push(new Promise((resolve) => {
+            this.server.io.close(() => resolve(undefined));
+        }));
         return Promise.all(promises).then(() => {
             this.subscribers = [];
             console.log('The LARAVEL ECHO SERVER server has been stopped.');
@@ -157,7 +159,7 @@ export class EchoServer {
                 });
             });
 
-            Promise.all(subscribePromises).then(() => resolve());
+            Promise.all(subscribePromises).then(() => resolve(undefined));
         });
     }
 
@@ -165,7 +167,7 @@ export class EchoServer {
      * Return a channel by its socket id.
      */
     find(socket_id: string): any {
-        return this.server.io.sockets.connected[socket_id];
+        return this.server.io.sockets.sockets.get(socket_id);
     }
 
     /**
@@ -234,7 +236,7 @@ export class EchoServer {
      */
     onDisconnecting(socket: any): void {
         socket.on('disconnecting', (reason) => {
-            Object.keys(socket.rooms).forEach(room => {
+            socket.rooms.forEach((value, room) => {
                 if (room !== socket.id) {
                     this.channel.leave(socket, room, reason);
                 }

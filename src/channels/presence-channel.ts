@@ -56,15 +56,21 @@ export class PresenceChannel {
             this.io
                 .of("/")
                 .in(channel)
-                .clients((error, clients) => {
+                .allSockets()
+                .then((socketIds) => {
                     members = members || [];
+                    const socketIdSet = new Set(socketIds);
                     members = members.filter((member) => {
-                        return clients.indexOf(member.socketId) >= 0;
+                        return socketIdSet.has(member.socketId);
                     });
 
                     this.db.set(channel + ":members", members);
 
                     resolve(members);
+                })
+                .catch((error) => {
+                    Log.error(error);
+                    resolve(members || []);
                 });
         });
     }
@@ -141,9 +147,12 @@ export class PresenceChannel {
      * On join event handler.
      */
     onJoin(socket: any, channel: string, member: any): void {
-        this.io.sockets.connected[socket.id].broadcast
-            .to(channel)
-            .emit("presence:joining", channel, member);
+        const socketInstance = this.io.sockets.sockets.get(socket.id);
+        if (socketInstance) {
+            socketInstance.broadcast
+                .to(channel)
+                .emit("presence:joining", channel, member);
+        }
     }
 
     /**

@@ -4,6 +4,7 @@ const colors = require("colors");
 const echo = require("./../../dist");
 const inquirer = require("inquirer");
 const crypto = require("crypto");
+const net = require("net");
 
 import ErrnoException = NodeJS.ErrnoException;
 
@@ -16,12 +17,18 @@ export class Cli {
      */
     constructor() {
         this.defaultOptions = echo.defaultOptions;
+        this.starting = false;
     }
 
     /**
      * Default configuration options.
      */
     defaultOptions: any;
+
+    /**
+     * Flag to prevent multiple simultaneous starts.
+     */
+    private starting: boolean;
 
     /**
      * Allowed environment variables.
@@ -251,6 +258,13 @@ export class Cli {
      * Start the Laravel Echo server.
      */
     start(yargs: any): void {
+        // Prevent multiple simultaneous starts
+        if (this.starting) {
+            // This should rarely happen, but if it does, it's not really an error
+            // Just silently return to prevent duplicate starts
+            return;
+        }
+
         yargs.option({
             config: {
                 type: "string",
@@ -278,8 +292,11 @@ export class Cli {
             yargs.argv.dir
         );
 
-        fs.access(configFile, fs.F_OK, error => {
+        this.starting = true;
+
+            fs.access(configFile, fs.F_OK, error => {
             if (error) {
+                this.starting = false;
                 console.error(
                     colors.error("Error: The config file could not be found.")
                 );
@@ -297,76 +314,185 @@ export class Cli {
                 path.basename(configFile, ".json") + ".lock"
             );
 
-            if (fs.existsSync(lockFile)) {
+            // Check if port is already in use before proceeding
+            const port = options.port || 6001;
+            this.checkPortInUse(port, (portInUse: boolean) => {
+                if (portInUse && !yargs.argv.force) {
+                    this.starting = false;
+                    console.error(
+                        colors.error(`Port ${port} is already in use.`)
+                    );
+                    console.error(
+                        colors.error(`Another process is using this port. Please:`)
+                    );
+                    console.error(
+                        colors.error(`  1. Stop the existing server: laravel-echo-server stop`)
+                    );
+                    console.error(
+                        colors.error(`  2. Or use --force to stop the existing server and start a new one`)
+                    );
+                    return;
+                }
+                
+                this.continueStart(lockFile, options, yargs);
+            });
+        });
+    }
+
+    /**
+     * Check if a port is in use
+     */
+    private checkPortInUse(port: number, callback: (inUse: boolean) => void): void {
+        const server = net.createServer();
+        server.listen(port, () => {
+            server.once('close', () => {
+                callback(false);
+            });
+            server.close();
+        });
+        server.on('error', () => {
+            callback(true);
+        });
+    }
+
+    /**
+     * Continue with server start after port check
+     */
+    private continueStart(lockFile: string, options: any, yargs: any): void {
+        if (fs.existsSync(lockFile)) {
                 let lockProcess;
+                let lockFileValid = false;
 
                 try {
-                    lockProcess = parseInt(
-                        JSON.parse(fs.readFileSync(lockFile, "utf8")).process
-                    );
+                    const lockData = JSON.parse(fs.readFileSync(lockFile, "utf8"));
+                    lockProcess = parseInt(lockData.process);
+                    lockFileValid = !isNaN(lockProcess) && lockProcess > 0;
                 } catch {
-                    console.error(
-                        colors.error(
-                            "Error: There was a problem reading the existing lock file."
-                        )
-                    );
-                }
-
-                if (lockProcess) {
+                    // Lock file is corrupted or invalid - silently remove it and continue
+                    // This is normal cleanup, not an error condition
                     try {
-                        process.kill(lockProcess, 0);
-
-                        if (yargs.argv.force) {
-                            process.kill(lockProcess);
-
-                            console.log(
-                                colors.yellow(
-                                    "Warning: Closing process " +
-                                        lockProcess +
-                                        " because you used the '--force' option."
-                                )
-                            );
-                        } else {
-                            console.error(
-                                colors.error(
-                                    "Error: There is already a server running! Use the option '--force' to stop it and start another one."
-                                )
-                            );
-
-                            return false;
-                        }
-                    } catch {
-                        // The process in the lock file doesn't exist, so continue
-                    }
+                        fs.unlinkSync(lockFile);
+                    } catch {}
                 }
-            }
 
-            fs.writeFile(
-                lockFile,
-                JSON.stringify({ process: process.pid }, null, "\t"),
-                error => {
-                    if (error) {
-                        console.error(
-                            colors.error("Error: Cannot write lock file.")
-                        );
-
-                        return false;
-                    }
-
-                    process.on("exit", () => {
+                if (lockFileValid && lockProcess) {
+                    // If the lock file contains our own PID, it's not another instance
+                    if (lockProcess === process.pid) {
+                        // This is our own lock file, remove it and continue
                         try {
                             fs.unlinkSync(lockFile);
                         } catch {}
-                    });
+                    } else {
+                        try {
+                            // Check if process is still running (signal 0 doesn't kill, just checks)
+                            process.kill(lockProcess, 0);
 
-                    process.on("SIGINT", () => process.exit());
-                    process.on("SIGHUP", () => process.exit());
-                    process.on("SIGTERM", () => process.exit());
+                            // Process is running (and it's not us)
+                            if (yargs.argv.force) {
+                                process.kill(lockProcess);
 
-                    echo.run(options);
+                                console.log(
+                                    colors.yellow(
+                                        "Warning: Closing process " +
+                                            lockProcess +
+                                            " because you used the '--force' option."
+                                    )
+                                );
+                                // Wait a moment for process to exit
+                                setTimeout(() => {
+                                    try {
+                                        fs.unlinkSync(lockFile);
+                                    } catch {}
+                                }, 500);
+                            } else {
+                                this.starting = false;
+                                console.error(
+                                    colors.error(
+                                        "Error: There is already a server running! Use the option '--force' to stop it and start another one."
+                                    )
+                                );
+
+                                return;
+                            }
+                        } catch (err: any) {
+                            // The process in the lock file doesn't exist (stale lock file)
+                            // Remove the stale lock file silently - this is normal cleanup
+                            try {
+                                fs.unlinkSync(lockFile);
+                            } catch {}
+                        }
+                    }
+                } else if (lockFileValid === false && fs.existsSync(lockFile)) {
+                    // Lock file exists but is invalid, remove it
+                    try {
+                        fs.unlinkSync(lockFile);
+                    } catch {}
                 }
-            );
-        });
+            }
+
+            try {
+                fs.writeFileSync(
+                    lockFile,
+                    JSON.stringify({ process: process.pid }, null, "\t")
+                );
+
+                process.on("exit", () => {
+                    try {
+                        if (fs.existsSync(lockFile)) {
+                            fs.unlinkSync(lockFile);
+                        }
+                    } catch {}
+                });
+
+                process.on("SIGINT", () => {
+                    try {
+                        if (fs.existsSync(lockFile)) {
+                            fs.unlinkSync(lockFile);
+                        }
+                    } catch {}
+                    process.exit();
+                });
+                process.on("SIGHUP", () => {
+                    try {
+                        if (fs.existsSync(lockFile)) {
+                            fs.unlinkSync(lockFile);
+                        }
+                    } catch {}
+                    process.exit();
+                });
+                process.on("SIGTERM", () => {
+                    try {
+                        if (fs.existsSync(lockFile)) {
+                            fs.unlinkSync(lockFile);
+                        }
+                    } catch {}
+                    process.exit();
+                });
+
+                // Only start the server once
+                if (!this.starting) {
+                    return; // Already started or cancelled
+                }
+
+                echo.run(options)
+                    .then(() => {
+                        // Server started successfully - keep starting flag true to prevent restarts
+                        // The flag will be reset when the process exits
+                    })
+                    .catch((err: any) => {
+                        this.starting = false;
+                        console.error(colors.error("Error starting server: " + (err.message || err)));
+                    });
+            } catch (error: any) {
+                this.starting = false;
+                console.error(
+                    colors.error("Error: Cannot write lock file: " + (error.message || error))
+                );
+                console.error(
+                    colors.error("Lock file path: " + lockFile)
+                );
+                return;
+            }
     }
 
     /**

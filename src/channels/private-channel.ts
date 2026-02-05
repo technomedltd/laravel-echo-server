@@ -1,4 +1,3 @@
-let request = require('request');
 let url = require('url');
 import { Channel } from './channel';
 import { Log } from './../log';
@@ -7,31 +6,25 @@ export class PrivateChannel {
     /**
      * Create a new private channel instance.
      */
-    constructor(private options: any) {
-        this.request = request;
-    }
-
-    /**
-     * Request client.
-     */
-    private request: any;
+    constructor(private options: any) { }
 
     /**
      * Send authentication request to application server.
      */
     authenticate(socket: any, data: any): Promise<any> {
-        let options = {
-            url: this.authHost(socket) + this.options.authEndpoint,
-            form: { channel_name: data.channel },
-            headers: (data.auth && data.auth.headers) ? data.auth.headers : {},
-            rejectUnauthorized: false
-        };
+        const authUrl = this.authHost(socket) + this.options.authEndpoint;
+        const headers: any = (data.auth && data.auth.headers) ? { ...data.auth.headers } : {};
+        
+        // Prepare headers
+        headers['Cookie'] = headers['Cookie'] || socket.request.headers.cookie;
+        headers['X-Requested-With'] = 'XMLHttpRequest';
+        headers['Content-Type'] = 'application/x-www-form-urlencoded';
 
         if (this.options.devMode) {
-            Log.info(`[${new Date().toISOString()}] - Sending auth request to: ${options.url}\n`);
+            Log.info(`[${new Date().toISOString()}] - Sending auth request to: ${authUrl}\n`);
         }
 
-        return this.serverRequest(socket, options);
+        return this.serverRequest(socket, authUrl, headers, { channel_name: data.channel });
     }
 
     /**
@@ -77,52 +70,44 @@ export class PrivateChannel {
     }
 
     /**
-     * Send a request to the server.
+     * Send a request to the server using native fetch.
      */
-    protected serverRequest(socket: any, options: any): Promise<any> {
-        return new Promise<any>((resolve, reject) => {
-            options.headers = this.prepareHeaders(socket, options);
-            let body;
-
-            this.request.post(options, (error, response, body, next) => {
-                if (error) {
-                    if (this.options.devMode) {
-                        Log.error(`[${new Date().toISOString()}] - Error authenticating ${socket.id} for ${options.form.channel_name}`);
-                        Log.error(error);
-                    }
-
-                    reject({ reason: 'Error sending authentication request.', status: 0 });
-                } else if (response.statusCode !== 200) {
-                    if (this.options.devMode) {
-                        Log.warning(`[${new Date().toISOString()}] - ${socket.id} could not be authenticated to ${options.form.channel_name}`);
-                        Log.error(response.body);
-                    }
-
-                    reject({ reason: 'Client can not be authenticated, got HTTP status ' + response.statusCode, status: response.statusCode });
-                } else {
-                    if (this.options.devMode) {
-                        Log.info(`[${new Date().toISOString()}] - ${socket.id} authenticated for: ${options.form.channel_name}`);
-                    }
-
-                    try {
-                        body = JSON.parse(response.body);
-                    } catch (e) {
-                        body = response.body
-                    }
-
-                    resolve(body);
-                }
-            });
+    protected serverRequest(socket: any, url: string, headers: any, formData: any): Promise<any> {
+        const formBody = new URLSearchParams();
+        Object.keys(formData).forEach(key => {
+            formBody.append(key, formData[key]);
         });
-    }
 
-    /**
-     * Prepare headers for request to app server.
-     */
-    protected prepareHeaders(socket: any, options: any): any {
-        options.headers['Cookie'] = options.headers['Cookie'] || socket.request.headers.cookie;
-        options.headers['X-Requested-With'] = 'XMLHttpRequest';
+        return fetch(url, {
+            method: 'POST',
+            headers: headers,
+            body: formBody.toString(),
+        }).then(async (response) => {
+            if (response.status !== 200) {
+                const errorText = await response.text();
+                if (this.options.devMode) {
+                    Log.warning(`[${new Date().toISOString()}] - ${socket.id} could not be authenticated to ${formData.channel_name}`);
+                    Log.error(errorText);
+                }
+                throw { reason: `Client can not be authenticated, got HTTP status ${response.status}`, status: response.status };
+            }
 
-        return options.headers;
+            const text = await response.text();
+            if (this.options.devMode) {
+                Log.info(`[${new Date().toISOString()}] - ${socket.id} authenticated for: ${formData.channel_name}`);
+            }
+
+            try {
+                return JSON.parse(text);
+            } catch (e) {
+                return text;
+            }
+        }).catch((error) => {
+            if (this.options.devMode) {
+                Log.error(`[${new Date().toISOString()}] - Error authenticating ${socket.id} for ${formData.channel_name}`);
+                Log.error(error);
+            }
+            throw { reason: 'Error sending authentication request.', status: 0 };
+        });
     }
 }
