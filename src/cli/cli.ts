@@ -294,7 +294,7 @@ export class Cli {
 
         this.starting = true;
 
-            fs.access(configFile, fs.F_OK, error => {
+        fs.access(configFile, fs.F_OK, error => {
             if (error) {
                 this.starting = false;
                 console.error(
@@ -360,139 +360,114 @@ export class Cli {
      */
     private continueStart(lockFile: string, options: any, yargs: any): void {
         if (fs.existsSync(lockFile)) {
-                let lockProcess;
-                let lockFileValid = false;
+            let lockProcess;
+            let lockFileValid = false;
 
+            try {
+                const lockData = JSON.parse(fs.readFileSync(lockFile, "utf8"));
+                lockProcess = parseInt(lockData.process);
+                lockFileValid = !isNaN(lockProcess) && lockProcess > 0;
+            } catch {
                 try {
-                    const lockData = JSON.parse(fs.readFileSync(lockFile, "utf8"));
-                    lockProcess = parseInt(lockData.process);
-                    lockFileValid = !isNaN(lockProcess) && lockProcess > 0;
-                } catch {
-                    // Lock file is corrupted or invalid - silently remove it and continue
-                    // This is normal cleanup, not an error condition
+                    fs.unlinkSync(lockFile);
+                } catch {}
+            }
+
+            if (lockFileValid && lockProcess) {
+                if (lockProcess === process.pid) {
                     try {
                         fs.unlinkSync(lockFile);
                     } catch {}
-                }
+                } else {
+                    try {
+                        process.kill(lockProcess, 0);
 
-                if (lockFileValid && lockProcess) {
-                    // If the lock file contains our own PID, it's not another instance
-                    if (lockProcess === process.pid) {
-                        // This is our own lock file, remove it and continue
-                        try {
-                            fs.unlinkSync(lockFile);
-                        } catch {}
-                    } else {
-                        try {
-                            // Check if process is still running (signal 0 doesn't kill, just checks)
-                            process.kill(lockProcess, 0);
+                        if (yargs.argv.force) {
+                            process.kill(lockProcess);
 
-                            // Process is running (and it's not us)
-                            if (yargs.argv.force) {
-                                process.kill(lockProcess);
+                            console.log(
+                                colors.yellow(
+                                    "Warning: Closing process " +
+                                        lockProcess +
+                                        " because you used the '--force' option."
+                                )
+                            );
 
-                                console.log(
-                                    colors.yellow(
-                                        "Warning: Closing process " +
-                                            lockProcess +
-                                            " because you used the '--force' option."
-                                    )
-                                );
-                                // Wait a moment for process to exit
-                                setTimeout(() => {
-                                    try {
-                                        fs.unlinkSync(lockFile);
-                                    } catch {}
-                                }, 500);
-                            } else {
-                                this.starting = false;
-                                console.error(
-                                    colors.error(
-                                        "Error: There is already a server running! Use the option '--force' to stop it and start another one."
-                                    )
-                                );
-
-                                return;
-                            }
-                        } catch (err: any) {
-                            // The process in the lock file doesn't exist (stale lock file)
-                            // Remove the stale lock file silently - this is normal cleanup
+                            // Wait for old process to exit before continuing
                             try {
                                 fs.unlinkSync(lockFile);
                             } catch {}
+                            setTimeout(() => {
+                                this.launchServer(lockFile, options);
+                            }, 1000);
+                            return;
+                        } else {
+                            this.starting = false;
+                            console.error(
+                                colors.error(
+                                    "Error: There is already a server running! Use the option '--force' to stop it and start another one."
+                                )
+                            );
+                            return;
                         }
+                    } catch (err: any) {
+                        try {
+                            fs.unlinkSync(lockFile);
+                        } catch {}
                     }
-                } else if (lockFileValid === false && fs.existsSync(lockFile)) {
-                    // Lock file exists but is invalid, remove it
-                    try {
-                        fs.unlinkSync(lockFile);
-                    } catch {}
                 }
+            } else if (lockFileValid === false && fs.existsSync(lockFile)) {
+                try {
+                    fs.unlinkSync(lockFile);
+                } catch {}
             }
+        }
 
-            try {
-                fs.writeFileSync(
-                    lockFile,
-                    JSON.stringify({ process: process.pid }, null, "\t")
-                );
+        this.launchServer(lockFile, options);
+    }
 
-                process.on("exit", () => {
-                    try {
-                        if (fs.existsSync(lockFile)) {
-                            fs.unlinkSync(lockFile);
-                        }
-                    } catch {}
-                });
+    /**
+     * Write lock file, register signal handlers, and start the server.
+     */
+    private launchServer(lockFile: string, options: any): void {
+        try {
+            fs.writeFileSync(
+                lockFile,
+                JSON.stringify({ process: process.pid }, null, "\t")
+            );
 
-                process.on("SIGINT", () => {
-                    try {
-                        if (fs.existsSync(lockFile)) {
-                            fs.unlinkSync(lockFile);
-                        }
-                    } catch {}
-                    process.exit();
-                });
-                process.on("SIGHUP", () => {
-                    try {
-                        if (fs.existsSync(lockFile)) {
-                            fs.unlinkSync(lockFile);
-                        }
-                    } catch {}
-                    process.exit();
-                });
-                process.on("SIGTERM", () => {
-                    try {
-                        if (fs.existsSync(lockFile)) {
-                            fs.unlinkSync(lockFile);
-                        }
-                    } catch {}
-                    process.exit();
-                });
+            const cleanupLock = () => {
+                try {
+                    if (fs.existsSync(lockFile)) {
+                        fs.unlinkSync(lockFile);
+                    }
+                } catch {}
+            };
 
-                // Only start the server once
-                if (!this.starting) {
-                    return; // Already started or cancelled
-                }
+            process.on("exit", cleanupLock);
+            process.on("SIGINT", () => { cleanupLock(); process.exit(); });
+            process.on("SIGHUP", () => { cleanupLock(); process.exit(); });
+            process.on("SIGTERM", () => { cleanupLock(); process.exit(); });
 
-                echo.run(options)
-                    .then(() => {
-                        // Server started successfully - keep starting flag true to prevent restarts
-                        // The flag will be reset when the process exits
-                    })
-                    .catch((err: any) => {
-                        this.starting = false;
-                        console.error(colors.error("Error starting server: " + (err.message || err)));
-                    });
-            } catch (error: any) {
-                this.starting = false;
-                console.error(
-                    colors.error("Error: Cannot write lock file: " + (error.message || error))
-                );
-                console.error(
-                    colors.error("Lock file path: " + lockFile)
-                );
+            if (!this.starting) {
                 return;
             }
+
+            echo.run(options)
+                .then(() => {})
+                .catch((err: any) => {
+                    this.starting = false;
+                    console.error(colors.error("Error starting server: " + (err.message || err)));
+                });
+        } catch (error: any) {
+            this.starting = false;
+            console.error(
+                colors.error("Error: Cannot write lock file: " + (error.message || error))
+            );
+            console.error(
+                colors.error("Lock file path: " + lockFile)
+            );
+        }
     }
 
     /**

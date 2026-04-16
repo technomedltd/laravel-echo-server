@@ -236,7 +236,7 @@ export class EchoServer {
      */
     onDisconnecting(socket: any): void {
         socket.on('disconnecting', (reason) => {
-            socket.rooms.forEach((value, room) => {
+            socket.rooms.forEach((room) => {
                 if (room !== socket.id) {
                     this.channel.leave(socket, room, reason);
                 }

@@ -102,7 +102,8 @@ export class PrivateChannel {
             } catch (e) {
                 return text;
             }
-        }).catch((error) => {
+        }, (error) => {
+            // Network/fetch errors only — not re-thrown HTTP status errors
             if (this.options.devMode) {
                 Log.error(`[${new Date().toISOString()}] - Error authenticating ${socket.id} for ${formData.channel_name}`);
                 Log.error(error);
