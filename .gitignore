@@ -1,6 +1,8 @@
 node_modules/
 dist/
 release/
+sea-bundle.js
+sea-blob.blob
 *.exe
 *.dmg
 *.deb

@@ -1,0 +1,5 @@
+{
+  "main": "sea-bundle.js",
+  "output": "sea-blob.blob",
+  "disableExperimentalSEAWarning": true
+}
