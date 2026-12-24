@@ -1,6 +1,5 @@
 import { Log } from './../log';
 import { Subscriber } from './subscriber';
-var url = require('url');
 
 export class HttpSubscriber implements Subscriber {
     /**
@@ -64,7 +63,11 @@ export class HttpSubscriber implements Subscriber {
      * @return {boolean}
      */
     handleData(req, res, body, broadcast): boolean {
-        body = JSON.parse(Buffer.concat(body).toString());
+        try {
+            body = JSON.parse(Buffer.concat(body).toString()) || {};
+        } catch (e) {
+            return this.badResponse(req, res, 'Event must be valid JSON');
+        }
 
         if ((body.channels || body.channel) && body.name && body.data) {
 

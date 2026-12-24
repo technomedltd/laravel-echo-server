@@ -2,7 +2,6 @@ const fs = require("fs");
 const path = require("path");
 const colors = require("colors");
 const echo = require("./../../dist");
-const inquirer = require("inquirer");
 const crypto = require("crypto");
 const net = require("net");
 
@@ -51,16 +50,8 @@ export class Cli {
     /**
      * Create a configuration file.
      */
-    configure(yargs: any): void {
-        yargs.option({
-            config: {
-                type: "string",
-                default: "laravel-echo-server.json",
-                describe: "The name of the config file to create."
-            }
-        });
-
-        this.setupConfig(yargs.argv.config).then(
+    configure(argv: any): void {
+        this.setupConfig(argv.config).then(
             options => {
                 options = Object.assign({}, this.defaultOptions, options);
 
@@ -110,7 +101,7 @@ export class Cli {
      * Inject the .env vars into options if they exist.
      */
     resolveEnvFileOptions(options: any): any {
-        require("dotenv").config();
+        require("dotenv").config({ quiet: true });
 
         for (let key in this.envVariables) {
             let value = (process.env[key] || "").toString();
@@ -139,6 +130,8 @@ export class Cli {
      * Setup configuration with questions.
      */
     setupConfig(defaultFile) {
+        const inquirer = require("inquirer").default;
+
         return inquirer.prompt([
             {
                 name: "devMode",
@@ -155,7 +148,7 @@ export class Cli {
                 name: "database",
                 message:
                     "Which database would you like to use to store presence channel members?",
-                type: "list",
+                type: "select",
                 choices: ["redis", "sqlite"]
             },
             {
@@ -166,7 +159,7 @@ export class Cli {
             {
                 name: "protocol",
                 message: "Will you be serving on http or https?",
-                type: "list",
+                type: "select",
                 choices: ["http", "https"]
             },
             {
@@ -257,7 +250,7 @@ export class Cli {
     /**
      * Start the Laravel Echo server.
      */
-    start(yargs: any): void {
+    start(argv: any): void {
         // Prevent multiple simultaneous starts
         if (this.starting) {
             // This should rarely happen, but if it does, it's not really an error
@@ -265,31 +258,9 @@ export class Cli {
             return;
         }
 
-        yargs.option({
-            config: {
-                type: "string",
-                describe: "The config file to use."
-            },
-
-            dir: {
-                type: "string",
-                describe: "The working directory to use."
-            },
-
-            force: {
-                type: "boolean",
-                describe: "If a server is already running, stop it."
-            },
-
-            dev: {
-                type: "boolean",
-                describe: "Run in dev mode."
-            }
-        });
-
         const configFile = this.getConfigFile(
-            yargs.argv.config,
-            yargs.argv.dir
+            argv.config,
+            argv.dir
         );
 
         this.starting = true;
@@ -307,7 +278,7 @@ export class Cli {
             const options = this.readConfigFile(configFile);
 
             options.devMode =
-                `${yargs.argv.dev || options.devMode || false}` === "true";
+                `${argv.dev || options.devMode || false}` === "true";
 
             const lockFile = path.join(
                 path.dirname(configFile),
@@ -317,7 +288,7 @@ export class Cli {
             // Check if port is already in use before proceeding
             const port = options.port || 6001;
             this.checkPortInUse(port, (portInUse: boolean) => {
-                if (portInUse && !yargs.argv.force) {
+                if (portInUse && !argv.force) {
                     this.starting = false;
                     console.error(
                         colors.error(`Port ${port} is already in use.`)
@@ -334,7 +305,7 @@ export class Cli {
                     return;
                 }
                 
-                this.continueStart(lockFile, options, yargs);
+                this.continueStart(lockFile, options, argv);
             });
         });
     }
@@ -358,7 +329,7 @@ export class Cli {
     /**
      * Continue with server start after port check
      */
-    private continueStart(lockFile: string, options: any, yargs: any): void {
+    private continueStart(lockFile: string, options: any, argv: any): void {
         if (fs.existsSync(lockFile)) {
             let lockProcess;
             let lockFileValid = false;
@@ -382,7 +353,7 @@ export class Cli {
                     try {
                         process.kill(lockProcess, 0);
 
-                        if (yargs.argv.force) {
+                        if (argv.force) {
                             process.kill(lockProcess);
 
                             console.log(
@@ -473,22 +444,10 @@ export class Cli {
     /**
      * Stop the Laravel Echo server.
      */
-    stop(yargs: any): void {
-        yargs.option({
-            config: {
-                type: "string",
-                describe: "The config file to use."
-            },
-
-            dir: {
-                type: "string",
-                describe: "The working directory to use."
-            }
-        });
-
+    stop(argv: any): void {
         const configFile = this.getConfigFile(
-            yargs.argv.config,
-            yargs.argv.dir
+            argv.config,
+            argv.dir
         );
         const lockFile = path.join(
             path.dirname(configFile),
@@ -551,23 +510,11 @@ export class Cli {
     /**
      * Add a registered referrer.
      */
-    clientAdd(yargs: any): void {
-        yargs.option({
-            config: {
-                type: "string",
-                describe: "The config file to use."
-            },
-
-            dir: {
-                type: "string",
-                describe: "The working directory to use."
-            }
-        });
-
+    clientAdd(argv: any): void {
         const options = this.readConfigFile(
-            this.getConfigFile(yargs.argv.config, yargs.argv.dir)
+            this.getConfigFile(argv.config, argv.dir)
         );
-        const appId = yargs.argv._[1] || this.createAppId();
+        const appId = argv.id || this.createAppId();
         options.clients = options.clients || [];
 
         if (appId) {
@@ -604,23 +551,11 @@ export class Cli {
     /**
      * Remove a registered referrer.
      */
-    clientRemove(yargs: any): void {
-        yargs.option({
-            config: {
-                type: "string",
-                describe: "The config file to use."
-            },
-
-            dir: {
-                type: "string",
-                describe: "The working directory to use."
-            }
-        });
-
+    clientRemove(argv: any): void {
         const options = this.readConfigFile(
-            this.getConfigFile(yargs.argv.config, yargs.argv.dir)
+            this.getConfigFile(argv.config, argv.dir)
         );
-        const appId = yargs.argv._[1] || null;
+        const appId = argv.id || null;
         options.clients = options.clients || [];
 
         let index = null;

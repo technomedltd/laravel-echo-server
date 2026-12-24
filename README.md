@@ -7,7 +7,7 @@ NodeJs server for Laravel Echo broadcasting with Socket.io.
 The following are required to function properly.
 
 *   Laravel 5.3
-*   Node 6.0+
+*   Node 24+ (26 to build the exe with `package-exe-sea.bat`)
 *   Redis 3+
 
 Additional information on broadcasting with Laravel can be found on the

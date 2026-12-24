@@ -1,19 +1,19 @@
 @echo off
-REM Laravel Echo Server - Package as Standalone Windows Executable (Official Node SEA)
-REM Uses Node 22 built-in Single Executable Applications feature.
-REM Requires Node 20+ (use 22). esbuild bundles all files into one; postject injects the blob.
+REM Laravel Echo Server - Package as Standalone Windows Executable (Node SEA)
+REM Uses Node's built-in --build-sea. The exe embeds the Node version this script runs on.
+REM Requires Node 26+. esbuild bundles all files into one first.
 
 echo ========================================
 echo Laravel Echo Server - Packaging (Node SEA)
 echo ========================================
 echo.
 
-REM --- Verify Node 20+ ---
+REM --- Verify Node 26+ ---
 for /f "tokens=1 delims=." %%v in ('node -p "process.versions.node"') do set NODEMAJOR=%%v
-if %NODEMAJOR% LSS 20 (
-    echo ERROR: Node SEA needs Node 20+. Current:
+if %NODEMAJOR% LSS 26 (
+    echo ERROR: This needs Node 26+. Current:
     node -v
-    echo Run 'nvm use 22' first.
+    echo Run 'nvm use 26' first.
     pause
     exit /b 1
 )
@@ -37,8 +37,9 @@ echo.
 
 REM --- Bundle everything into one CJS file ---
 REM sqlite3 / native optional deps marked external (loaded lazily in try/catch at runtime).
+REM Some packages are ES modules that read import.meta.url, which a CJS bundle does not have.
 echo Bundling with esbuild...
-call npx esbuild bin/server.js --bundle --platform=node --target=node22 --outfile=sea-bundle.js --external:sqlite3 --external:bufferutil --external:utf-8-validate
+call npx esbuild bin/server.js --bundle --platform=node --target=node26 --outfile=sea-bundle.js --external:sqlite3 --external:bufferutil --external:utf-8-validate --define:import.meta.url=__bundleUrl "--banner:js=const __bundleUrl = require('url').pathToFileURL(__filename).href;"
 if %ERRORLEVEL% NEQ 0 (
     echo Bundle failed.
     pause
@@ -46,31 +47,18 @@ if %ERRORLEVEL% NEQ 0 (
 )
 echo.
 
-REM --- Generate SEA blob ---
-echo Generating SEA blob...
-call node --experimental-sea-config sea-config.json
-if %ERRORLEVEL% NEQ 0 (
-    echo Blob generation failed.
-    pause
-    exit /b 1
-)
-echo.
-
-REM --- Copy node.exe as base, inject blob ---
+REM --- Build the exe ---
 if not exist "release" mkdir release
-echo Copying node runtime...
-call node -e "require('fs').copyFileSync(process.execPath, 'release/laravel-echo-server.exe')"
-
-echo Injecting blob (postject)...
-call npx postject release/laravel-echo-server.exe NODE_SEA_BLOB sea-blob.blob --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
+echo Building the exe...
+call node --build-sea sea-config.json
 if %ERRORLEVEL% NEQ 0 (
-    echo Injection failed.
+    echo Packaging failed. If the exe is in use, stop its service or rename the old exe first.
     pause
     exit /b 1
 )
 
 REM --- Cleanup intermediates ---
-del sea-bundle.js sea-blob.blob 2>nul
+del sea-bundle.js 2>nul
 
 echo.
 echo ========================================

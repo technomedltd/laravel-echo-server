@@ -1,5 +1,5 @@
 {
   "main": "sea-bundle.js",
-  "output": "sea-blob.blob",
+  "output": "release/laravel-echo-server.exe",
   "disableExperimentalSEAWarning": true
 }

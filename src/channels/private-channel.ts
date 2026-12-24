@@ -1,4 +1,3 @@
-let url = require('url');
 import { Channel } from './channel';
 import { Log } from './../log';
 
@@ -41,7 +40,7 @@ export class PrivateChannel {
         let authHostSelected = authHosts[0] || 'http://localhost';
 
         if (socket.request.headers.referer) {
-            let referer = url.parse(socket.request.headers.referer);
+            let referer: any = URL.parse(socket.request.headers.referer) || {};
 
             for (let authHost of authHosts) {
                 authHostSelected = authHost;

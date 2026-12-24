@@ -1,3 +1,10 @@
+# 1.8.0
+
+-   Run on Node 26 LTS (24 or later to run, 26 to build the exe).
+-   Update every package: Express 5, ioredis 6, yargs 18, inquirer 16, TypeScript 7.
+-   Build the exe with Node's own `--build-sea`. Removes `pkg`, `postject` and `package-exe.bat`.
+-   Fix: a request to the HTTP API with invalid JSON no longer stops the server. It gets a 400.
+
 # 1.6.3
 
 ## Fixed

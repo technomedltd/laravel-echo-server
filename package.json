@@ -1,10 +1,10 @@
 {
   "name": "laravel-echo-server",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Laravel Echo Node JS Server for Socket.io",
   "repository": {
     "type": "git",
-    "url": "https://github.com/tlaverdure/Laravel-Echo-Server.git"
+    "url": "https://github.com/technomedltd/laravel-echo-server.git"
   },
   "main": "dist/index.js",
   "keywords": [
@@ -14,10 +14,7 @@
   "author": "Thiery Laverdure",
   "license": "MIT",
   "engines": {
-    "node": ">=18.0.0"
-  },
-  "jshintConfig": {
-    "esversion": 6
+    "node": ">=24.0.0"
   },
   "scripts": {
     "build": "tsc",
@@ -27,29 +24,28 @@
   },
   "dependencies": {
     "colors": "^1.4.0",
-    "dotenv": "^16.4.5",
-    "express": "^4.21.1",
-    "inquirer": "^11.0.0",
-    "ioredis": "^5.4.1",
-    "lodash": "^4.17.21",
-    "socket.io": "^4.7.5",
-    "yargs": "^17.7.2"
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "inquirer": "^16.0.2",
+    "ioredis": "^6.2.0",
+    "lodash": "^4.18.1",
+    "socket.io": "^4.8.4",
+    "yargs": "^18.2.1"
   },
   "devDependencies": {
-    "@types/express": "^4.17.21",
-    "@types/inquirer": "^9.0.7",
-    "@types/lodash": "^4.17.5",
-    "@types/node": "^22.7.5",
-    "@types/yargs": "^17.0.33",
-    "esbuild": "^0.24.0",
-    "pkg": "^5.8.1",
-    "postject": "^1.0.0-alpha.6",
-    "typescript": "^5.6.3"
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
   },
   "peerDependencies": {
-    "sqlite3": "^5.1.7"
+    "sqlite3": "^6.0.1"
   },
   "bin": {
     "laravel-echo-server": "bin/server.js"
+  },
+  "peerDependenciesMeta": {
+    "sqlite3": {
+      "optional": true
+    }
   }
 }

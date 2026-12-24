@@ -1,5 +1,4 @@
 import { Log } from './../log';
-let url = require('url');
 import * as _ from 'lodash';
 
 export class HttpApi {
@@ -90,7 +89,7 @@ export class HttpApi {
      * @param {any} res
      */
     getChannels(req: any, res: any): void {
-        let prefix = url.parse(req.url, true).query.filter_by_prefix;
+        let prefix = req.query.filter_by_prefix;
         let rooms = this.io.sockets.adapter.rooms;
         let channels = {};
 

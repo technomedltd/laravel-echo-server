@@ -2,7 +2,6 @@ var fs = require('fs');
 var http = require('http');
 var https = require('https');
 var express = require('express');
-var url = require('url');
 import { Server as SocketIOServer } from 'socket.io';
 import { Log } from './log';
 
@@ -228,8 +227,8 @@ export class Server {
             return req.headers.authorization.replace('Bearer ', '');
         }
 
-        if (url.parse(req.url, true).query.auth_key) {
-            return url.parse(req.url, true).query.auth_key
+        if (req.query.auth_key) {
+            return req.query.auth_key;
         }
 
         return false;
